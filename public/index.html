@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IoT Monitoring - DHT22 Sensor</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
+            min-height: 100vh;
+            padding: 20px;
+            color: #e0e0e0;
+        }
+
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+        }
+
+        header {
+            background: linear-gradient(135deg, rgba(30, 30, 50, 0.95), rgba(20, 20, 40, 0.95));
+            padding: 30px 40px;
+            border-radius: 20px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+            margin-bottom: 25px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+        }
+
+        h1 {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            font-size: 2.8em;
+            margin-bottom: 10px;
+            font-weight: 700;
+            letter-spacing: -1px;
+        }
+
+        .subtitle {
+            color: #a0a0b0;
+            font-size: 1.15em;
+            font-weight: 300;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 25px;
+            margin-bottom: 25px;
+        }
+
+        .card {
+            background: linear-gradient(135deg, rgba(40, 40, 60, 0.9), rgba(30, 30, 50, 0.9));
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.4s ease;
+            backdrop-filter: blur(10px);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, #667eea, #764ba2);
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .card:hover {
+            transform: translateY(-8px);
+            box-shadow: 0 15px 50px rgba(102, 126, 234, 0.3);
+            border-color: rgba(102, 126, 234, 0.3);
+        }
+
+        .card:hover::before {
+            opacity: 1;
+        }
+
+        .sensor-card {
+            text-align: center;
+        }
+
+        .sensor-icon {
+            font-size: 3.5em;
+            margin-bottom: 20px;
+            filter: drop-shadow(0 0 20px rgba(102, 126, 234, 0.5));
+        }
+
+        .sensor-value {
+            font-size: 3.5em;
+            font-weight: 700;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin: 15px 0;
+            text-shadow: 0 0 30px rgba(102, 126, 234, 0.5);
+        }
+
+        .sensor-label {
+            font-size: 1.1em;
+            color: #a0a0b0;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+            font-weight: 600;
+        }
+
+        .relay-control {
+            text-align: center;
+        }
+
+        .relay-control h2 {
+            color: #e0e0e0;
+            margin-bottom: 25px;
+            font-size: 1.6em;
+            font-weight: 600;
+        }
+
+        .relay-status {
+            display: inline-block;
+            padding: 12px 30px;
+            border-radius: 25px;
+            font-weight: 700;
+            margin: 20px 0;
+            font-size: 1.2em;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            box-shadow: 0 5px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        .relay-status.on {
+            background: linear-gradient(135deg, #11998e, #38ef7d);
+            color: white;
+            animation: glowGreen 2s ease-in-out infinite;
+        }
+
+        .relay-status.off {
+            background: linear-gradient(135deg, #ee0979, #ff6a00);
+            color: white;
+            animation: glowRed 2s ease-in-out infinite;
+        }
+
+        @keyframes glowGreen {
+            0%, 100% { box-shadow: 0 5px 20px rgba(56, 239, 125, 0.4); }
+            50% { box-shadow: 0 5px 30px rgba(56, 239, 125, 0.7); }
+        }
+
+        @keyframes glowRed {
+            0%, 100% { box-shadow: 0 5px 20px rgba(238, 9, 121, 0.4); }
+            50% { box-shadow: 0 5px 30px rgba(238, 9, 121, 0.7); }
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            padding: 16px 40px;
+            border: none;
+            border-radius: 30px;
+            font-size: 1.1em;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            box-shadow: 0 5px 20px rgba(0, 0, 0, 0.3);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .btn::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 0;
+            height: 0;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.2);
+            transform: translate(-50%, -50%);
+            transition: width 0.6s, height 0.6s;
+        }
+
+        .btn:hover::before {
+            width: 300px;
+            height: 300px;
+        }
+
+        .btn-on {
+            background: linear-gradient(135deg, #11998e, #38ef7d);
+            color: white;
+        }
+
+        .btn-on:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 8px 25px rgba(56, 239, 125, 0.4);
+        }
+
+        .btn-off {
+            background: linear-gradient(135deg, #ee0979, #ff6a00);
+            color: white;
+        }
+
+        .btn-off:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 8px 25px rgba(238, 9, 121, 0.4);
+        }
+
+        .chart-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(500px, 1fr));
+            gap: 25px;
+            margin-bottom: 25px;
+        }
+
+        .history-chart-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(500px, 1fr));
+            gap: 30px;
+            margin-top: 20px;
+        }
+
+        .full-width {
+            grid-column: 1 / -1;
+        }
+
+        .sub-chart-title {
+            color: #e0e0e0;
+            font-size: 1.2em;
+            margin-bottom: 15px;
+            text-align: center;
+            font-weight: 600;
+        }
+
+        .chart-container {
+            background: linear-gradient(135deg, rgba(40, 40, 60, 0.9), rgba(30, 30, 50, 0.9));
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+            margin-bottom: 25px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+        }
+
+        .chart-title {
+            font-size: 1.8em;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 25px;
+            text-align: center;
+            font-weight: 700;
+        }
+
+        .history-controls {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            justify-content: center;
+            margin-bottom: 25px;
+        }
+
+        select, button.control-btn {
+            padding: 12px 24px;
+            border-radius: 12px;
+            border: 1px solid rgba(102, 126, 234, 0.3);
+            font-size: 1em;
+            cursor: pointer;
+            background: rgba(50, 50, 70, 0.8);
+            color: #e0e0e0;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+        }
+
+        select:hover, button.control-btn:hover {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            border-color: transparent;
+            color: white;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+        }
+
+        select:focus, button.control-btn:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .status-indicator {
+            display: inline-block;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            margin-right: 10px;
+            animation: pulse 2s infinite;
+            box-shadow: 0 0 10px currentColor;
+        }
+
+        .status-indicator.connected {
+            background: #38ef7d;
+            box-shadow: 0 0 15px #38ef7d;
+        }
+
+        .status-indicator.disconnected {
+            background: #ee0979;
+            box-shadow: 0 0 15px #ee0979;
+        }
+
+        @keyframes pulse {
+            0%, 100% { 
+                opacity: 1; 
+                transform: scale(1);
+            }
+            50% { 
+                opacity: 0.6; 
+                transform: scale(1.1);
+            }
+        }
+
+        .connection-status {
+            text-align: center;
+            padding: 15px;
+            background: linear-gradient(135deg, rgba(40, 40, 60, 0.9), rgba(30, 30, 50, 0.9));
+            border-radius: 15px;
+            margin-bottom: 25px;
+            font-weight: 600;
+            font-size: 1.05em;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 5px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        @media (max-width: 768px) {
+            h1 {
+                font-size: 2em;
+            }
+            .sensor-value {
+                font-size: 2.5em;
+            }
+            .grid {
+                grid-template-columns: 1fr;
+            }
+            .btn-group {
+                flex-direction: column;
+            }
+            .btn {
+                width: 100%;
+            }
+            .chart-grid, .history-chart-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Chart.js Dark Theme */
+        canvas {
+            background: rgba(20, 20, 35, 0.5);
+            border-radius: 12px;
+            padding: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🌡️ IoT Monitoring System</h1>
+            <p class="subtitle">Real-time DHT22 Temperature & Humidity Monitoring Dashboard</p>
+        </header>
+
+        <div class="connection-status">
+            <span class="status-indicator connected" id="statusIndicator"></span>
+            <span id="statusText">Menghubungkan ke server...</span>
+        </div>
+
+        <div class="grid">
+            <div class="card sensor-card">
+                <div class="sensor-icon">🌡️</div>
+                <div class="sensor-value" id="temperature">--</div>
+                <div class="sensor-label">Temperature (°C)</div>
+            </div>
+
+            <div class="card sensor-card">
+                <div class="sensor-icon">💧</div>
+                <div class="sensor-value" id="humidity">--</div>
+                <div class="sensor-label">Humidity (%)</div>
+            </div>
+
+            <div class="card relay-control">
+                <h2>⚡ Relay Control Panel</h2>
+                <div class="relay-status off" id="relayStatus">OFF</div>
+                <div class="btn-group">
+                    <button class="btn btn-on" onclick="controlRelay('ON')">🟢 Turn ON</button>
+                    <button class="btn btn-off" onclick="controlRelay('OFF')">🔴 Turn OFF</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="chart-grid">
+            <div class="chart-container">
+                <h2 class="chart-title">🌡️ Real-time Temperature</h2>
+                <canvas id="realtimeTempChart"></canvas>
+            </div>
+
+            <div class="chart-container">
+                <h2 class="chart-title">💧 Real-time Humidity</h2>
+                <canvas id="realtimeHumChart"></canvas>
+            </div>
+        </div>
+
+        <div class="chart-container full-width">
+            <h2 class="chart-title">📈 Historical Data Analysis</h2>
+            <div class="history-controls">
+                <select id="periodSelect">
+                    <option value="1min">1 Menit Terakhir</option>
+                    <option value="1hour" selected>1 Jam Terakhir</option>
+                    <option value="1day">1 Hari Terakhir</option>
+                    <option value="7days">7 Hari Terakhir</option>
+                </select>
+                <select id="intervalSelect">
+                    <option value="1sec">Setiap 1 Detik</option>
+                    <option value="1min" selected>Setiap 1 Menit</option>
+                    <option value="1hour">Setiap 1 Jam</option>
+                </select>
+                <button class="control-btn" onclick="loadHistory()">🔄 Refresh Data</button>
+            </div>
+            <div class="history-chart-grid">
+                <div>
+                    <h3 class="sub-chart-title">🌡️ Temperature History</h3>
+                    <canvas id="historyTempChart"></canvas>
+                </div>
+                <div>
+                    <h3 class="sub-chart-title">💧 Humidity History</h3>
+                    <canvas id="historyHumChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Ganti dengan IP server jika akses dari device lain
+        const socket = io('http://localhost:3000');
+        
+        let realtimeTempChart;
+        let realtimeHumChart;
+        let historyTempChart;
+        let historyHumChart;
+        const maxDataPoints = 30;
+        const realtimeData = {
+            labels: [],
+            temperature: [],
+            humidity: []
+        };
+
+        // Chart.js dark theme configuration
+        Chart.defaults.color = '#a0a0b0';
+        Chart.defaults.borderColor = 'rgba(255, 255, 255, 0.1)';
+
+        // Initialize charts
+        function initCharts() {
+            // Real-time Temperature Chart
+            const realtimeTempCtx = document.getElementById('realtimeTempChart').getContext('2d');
+            realtimeTempChart = new Chart(realtimeTempCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Temperature (°C)',
+                        data: [],
+                        borderColor: '#ff6b6b',
+                        backgroundColor: 'rgba(255, 107, 107, 0.2)',
+                        tension: 0.4,
+                        fill: true,
+                        borderWidth: 3,
+                        pointRadius: 4,
+                        pointHoverRadius: 6,
+                        pointBackgroundColor: '#ff6b6b',
+                        pointBorderColor: '#fff',
+                        pointBorderWidth: 2
+                    }]
+                },
+                options: getChartOptions('Temperature (°C)')
+            });
+
+            // Real-time Humidity Chart
+            const realtimeHumCtx = document.getElementById('realtimeHumChart').getContext('2d');
+            realtimeHumChart = new Chart(realtimeHumCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Humidity (%)',
+                        data: [],
+                        borderColor: '#4ecdc4',
+                        backgroundColor: 'rgba(78, 205, 196, 0.2)',
+                        tension: 0.4,
+                        fill: true,
+                        borderWidth: 3,
+                        pointRadius: 4,
+                        pointHoverRadius: 6,
+                        pointBackgroundColor: '#4ecdc4',
+                        pointBorderColor: '#fff',
+                        pointBorderWidth: 2
+                    }]
+                },
+                options: getChartOptions('Humidity (%)')
+            });
+
+            // History Temperature Chart
+            const historyTempCtx = document.getElementById('historyTempChart').getContext('2d');
+            historyTempChart = new Chart(historyTempCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Temperature (°C)',
+                        data: [],
+                        borderColor: '#ff6b6b',
+                        backgroundColor: 'rgba(255, 107, 107, 0.2)',
+                        tension: 0.4,
+                        fill: true,
+                        borderWidth: 3,
+                        pointRadius: 3,
+                        pointHoverRadius: 5,
+                        pointBackgroundColor: '#ff6b6b',
+                        pointBorderColor: '#fff',
+                        pointBorderWidth: 2
+                    }]
+                },
+                options: getChartOptions('Temperature (°C)', true)
+            });
+
+            // History Humidity Chart
+            const historyHumCtx = document.getElementById('historyHumChart').getContext('2d');
+            historyHumChart = new Chart(historyHumCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Humidity (%)',
+                        data: [],
+                        borderColor: '#4ecdc4',
+                        backgroundColor: 'rgba(78, 205, 196, 0.2)',
+                        tension: 0.4,
+                        fill: true,
+                        borderWidth: 3,
+                        pointRadius: 3,
+                        pointHoverRadius: 5,
+                        pointBackgroundColor: '#4ecdc4',
+                        pointBorderColor: '#fff',
+                        pointBorderWidth: 2
+                    }]
+                },
+                options: getChartOptions('Humidity (%)', true)
+            });
+        }
+
+        function getChartOptions(yAxisLabel, isHistory = false) {
+            return {
+                responsive: true,
+                maintainAspectRatio: true,
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'top',
+                        labels: {
+                            color: '#e0e0e0',
+                            font: {
+                                size: 14,
+                                weight: 'bold'
+                            },
+                            padding: 15
+                        }
+                    },
+                    tooltip: {
+                        backgroundColor: 'rgba(20, 20, 35, 0.95)',
+                        titleColor: '#fff',
+                        bodyColor: '#e0e0e0',
+                        borderColor: 'rgba(102, 126, 234, 0.5)',
+                        borderWidth: 1,
+                        padding: 12,
+                        displayColors: true
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        grid: {
+                            color: 'rgba(255, 255, 255, 0.1)'
+                        },
+                        ticks: {
+                            color: '#a0a0b0'
+                        },
+                        title: {
+                            display: true,
+                            text: yAxisLabel,
+                            color: '#e0e0e0',
+                            font: {
+                                size: 12,
+                                weight: 'bold'
+                            }
+                        }
+                    },
+                    x: {
+                        grid: {
+                            color: 'rgba(255, 255, 255, 0.05)'
+                        },
+                        ticks: {
+                            color: '#a0a0b0',
+                            maxRotation: isHistory ? 45 : 0,
+                            minRotation: isHistory ? 45 : 0
+                        }
+                    }
+                }
+            };
+        }
+
+        // Socket connection
+        socket.on('connect', () => {
+            updateConnectionStatus(true);
+        });
+
+        socket.on('disconnect', () => {
+            updateConnectionStatus(false);
+        });
+
+        socket.on('sensor_data', (data) => {
+            updateSensorDisplay(data);
+            updateRealtimeChart(data);
+        });
+
+        socket.on('relay_status', (data) => {
+            updateRelayStatus(data.status);
+        });
+
+        function updateConnectionStatus(connected) {
+            const indicator = document.getElementById('statusIndicator');
+            const text = document.getElementById('statusText');
+            if (connected) {
+                indicator.className = 'status-indicator connected';
+                text.textContent = '✓ Terhubung ke Server';
+            } else {
+                indicator.className = 'status-indicator disconnected';
+                text.textContent = '✗ Terputus dari Server';
+            }
+        }
+
+        function updateSensorDisplay(data) {
+            document.getElementById('temperature').textContent = data.temperature.toFixed(1);
+            document.getElementById('humidity').textContent = data.humidity.toFixed(1);
+        }
+
+        function updateRealtimeChart(data) {
+            const time = new Date().toLocaleTimeString();
+            
+            realtimeData.labels.push(time);
+            realtimeData.temperature.push(data.temperature);
+            realtimeData.humidity.push(data.humidity);
+
+            if (realtimeData.labels.length > maxDataPoints) {
+                realtimeData.labels.shift();
+                realtimeData.temperature.shift();
+                realtimeData.humidity.shift();
+            }
+
+            // Update Temperature Chart
+            realtimeTempChart.data.labels = realtimeData.labels;
+            realtimeTempChart.data.datasets[0].data = realtimeData.temperature;
+            realtimeTempChart.update('none');
+
+            // Update Humidity Chart
+            realtimeHumChart.data.labels = realtimeData.labels;
+            realtimeHumChart.data.datasets[0].data = realtimeData.humidity;
+            realtimeHumChart.update('none');
+        }
+
+        function updateRelayStatus(status) {
+            const statusElement = document.getElementById('relayStatus');
+            statusElement.textContent = status;
+            statusElement.className = `relay-status ${status.toLowerCase()}`;
+        }
+
+        async function controlRelay(action) {
+            try {
+                const response = await fetch('http://localhost:3000/api/relay', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ action })
+                });
+                const result = await response.json();
+                console.log(result.message);
+            } catch (error) {
+                console.error('Error controlling relay:', error);
+                alert('Gagal mengontrol relay');
+            }
+        }
+
+        async function loadHistory() {
+            const period = document.getElementById('periodSelect').value;
+            const interval = document.getElementById('intervalSelect').value;
+            
+            try {
+                const response = await fetch(`http://localhost:3000/api/history?period=${period}&interval=${interval}`);
+                const result = await response.json();
+                
+                if (result.success && result.data.length > 0) {
+                    const labels = result.data.map(item => {
+                        const date = new Date(item.timestamp);
+                        return date.toLocaleString('id-ID');
+                    });
+                    const temperatures = result.data.map(item => parseFloat(item.temperature));
+                    const humidities = result.data.map(item => parseFloat(item.humidity));
+
+                    // Update Temperature History Chart
+                    historyTempChart.data.labels = labels;
+                    historyTempChart.data.datasets[0].data = temperatures;
+                    historyTempChart.update();
+
+                    // Update Humidity History Chart
+                    historyHumChart.data.labels = labels;
+                    historyHumChart.data.datasets[0].data = humidities;
+                    historyHumChart.update();
+                }
+            } catch (error) {
+                console.error('Error loading history:', error);
+                alert('Gagal memuat data historis');
+            }
+        }
+
+        // Initialize
+        initCharts();
+        loadHistory();
+        
+        // Auto refresh history every 30 seconds
+        setInterval(() => {
+            loadHistory();
+        }, 30000);
+    </script>
+</body>
+</html>
